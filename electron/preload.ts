@@ -64,6 +64,9 @@ const bridge: OrbitBridge = {
     changePassword: (input: ChangePasswordInput) =>
       ipcRenderer.invoke('orbit:auth:changePassword', input),
     getSocialConnections: () => ipcRenderer.invoke('orbit:auth:getSocialConnections'),
+    listStudioInvites: () => ipcRenderer.invoke('orbit:auth:listStudioInvites'),
+    createStudioInvite: input => ipcRenderer.invoke('orbit:auth:createStudioInvite', input),
+    revokeStudioInvite: id => ipcRenderer.invoke('orbit:auth:revokeStudioInvite', id),
     listStudioMembers: () => ipcRenderer.invoke('orbit:auth:listStudioMembers'),
     signOut: () => ipcRenderer.invoke('orbit:auth:signOut'),
     onStateChanged: (listener) => {

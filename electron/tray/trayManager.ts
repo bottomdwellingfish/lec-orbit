@@ -3,11 +3,8 @@ import { app, globalShortcut, Menu, nativeImage, Tray } from 'electron';
 import type { TrayPunchSummary } from '../../src/shared/ipc';
 import { formatClockDuration } from '../../src/shared/punch';
 
-// 16x16 简洁星环模板图标（SVG data URL，macOS 自动适配明暗菜单栏）
-const TRAY_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none">
-  <circle cx="9" cy="9" r="3" fill="#000"/>
-  <ellipse cx="9" cy="9" rx="7.2" ry="3.8" transform="rotate(-24 9 9)" stroke="#000" stroke-width="1.6"/>
-</svg>`;
+// 透明星环 PNG（18pt @2x）：nativeImage 不能可靠解码 SVG。
+const TRAY_RING_PNG = 'iVBORw0KGgoAAAANSUhEUgAAACQAAAAkAQMAAADbzgrbAAAABlBMVEUAAAAAAAClZ7nPAAAAAXRSTlMAQObYZgAAAG1JREFUeJyVjrENAjEUQ198Un4TkQWQWOB2gFEY4zpWYASmuTnooEyFQArJ6WeDc+HCerYMuzVd3G8FCL0B9jkDp2IIEoirKoRXi470A9LdO5b7cfgXorUFkvUnUuWB+DuT1zHpiH68PZr3f2QDJEsbMGBK+MoAAAAASUVORK5CYII=';
 
 export class TrayManager {
   private tray: Tray | null = null;
@@ -34,12 +31,13 @@ export class TrayManager {
     this.rebuildMenu();
   }
 
-  init(shortcut: string): void {
-    const icon = nativeImage.createFromDataURL(
-      `data:image/svg+xml;base64,${Buffer.from(TRAY_ICON_SVG).toString('base64')}`,
-    );
+  init(shortcut: string, appIconPath?: string): void {
+    let icon = nativeImage.createFromBuffer(Buffer.from(TRAY_RING_PNG, 'base64'), { scaleFactor: 2 });
     if (process.platform === 'darwin') {
       icon.setTemplateImage(true);
+    } else if (appIconPath) {
+      const brand = nativeImage.createFromPath(appIconPath);
+      if (!brand.isEmpty()) icon = brand.resize({ width: 32, height: 32, quality: 'best' });
     }
     this.tray = new Tray(icon);
     this.tray.setToolTip('Orbit · 伴程');

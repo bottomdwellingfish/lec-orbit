@@ -456,6 +456,14 @@ function registerIpcHandlers(): void {
     authService.changePassword(ChangePasswordInputSchema.parse(raw)),
   );
   ipcMain.handle('orbit:auth:getSocialConnections', () => authService.getSocialConnections());
+  ipcMain.handle('orbit:auth:listStudioInvites', () => authService.listStudioInvites());
+  ipcMain.handle('orbit:auth:createStudioInvite', (_e, raw) => authService.createStudioInvite(z.object({
+    label: z.string().trim().min(1).max(128),
+    maxUses: z.number().int().min(1).max(500).nullable(),
+    expiresInDays: z.number().int().min(1).max(365).nullable(),
+    allowedStudentNumbers: z.string().nullable(),
+  }).parse(raw)));
+  ipcMain.handle('orbit:auth:revokeStudioInvite', (_e, raw) => authService.revokeStudioInvite(z.string().min(4).max(64).parse(raw)));
   ipcMain.handle('orbit:auth:listStudioMembers', () => authService.listStudioMembers());
   ipcMain.handle('orbit:auth:signOut', async () => {
     const scope = currentScopeKey();
@@ -1221,7 +1229,7 @@ app.whenReady().then(async () => {
   app.on('browser-window-focus', () => {
     void updater?.checkIfStale(15 * 60 * 1000);
   });
-  trayManager.init(initialCfg.globalShortcut);
+  trayManager.init(initialCfg.globalShortcut, appIconPath);
   trayManager.setFloatingBallEnabled(initialCfg.floatingBallEnabled);
   windowManager.syncFloatingBallEnabled(initialCfg.floatingBallEnabled);
   updater.startAutoCheck();

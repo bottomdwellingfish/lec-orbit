@@ -1,0 +1,53 @@
+const { app, BrowserWindow } = require('electron');
+const assert = require('node:assert/strict');
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ width: 800, height: 900, show: false, webPreferences: {backgroundThrottling: false, offscreen: true} });
+  const js = code => win.webContents.executeJavaScript(code);
+  async function wait(code) {
+    for (let i = 0; i < 150; i++) {
+      if (await js(code)) return;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    throw Error(`UI assertion timed out: ${code}; ${await js('document.body.innerText')}`);
+  }
+  await win.loadURL(process.argv.at(-1));
+  await wait(`document.body.innerText.includes('生效中')`);
+  await js(`window.btn = text => [...document.querySelectorAll('button')].find(b => b.textContent === text);
+    window.fill = (i, v) => { const el = document.querySelectorAll('input,textarea')[i];
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,v);
+      el.dispatchEvent(new Event('input',{bubbles:true})); }; void 0`);
+  assert.deepEqual(await js(`[...document.querySelectorAll('input')].map(e=>e.value)`), ['', '25', '14']);
+  for (const width of [800, 360]) {
+    win.setContentSize(width, 900);
+    await wait(`window.innerWidth === ${width}`);
+    await js(`fixture.theme('${width === 800 ? 'light' : 'dark'}'); new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))`);
+    await wait(`getComputedStyle(btn('刷新列表')).color === '${width === 800 ? 'rgb(15, 23, 42)' : 'rgb(241, 245, 249)'}'`);
+    await new Promise(r => setTimeout(r, 300)); // allow the compositor to finish the theme transition before capture
+    assert.equal(await js(`[...document.querySelectorAll('button,input,textarea,strong')].every(el=>el.getBoundingClientRect().right<=innerWidth+1)`), true, `overflow at ${width}px`);
+    if (process.env.ORBIT_UI_CAPTURE_DIR) {
+      const image = await win.webContents.capturePage();
+      await require('node:fs/promises').writeFile(require('node:path').join(process.env.ORBIT_UI_CAPTURE_DIR, `invite-${width}.png`), image.toPNG());
+    }
+  }
+  await js(`fill(0,'录取批次'); fill(1,'501'); document.querySelector('form').requestSubmit()`);
+  assert.equal(await js('fixture.requests.length'), 0);
+  await js(`fill(1,''); fill(2,''); fill(3,'202631061101\\n202631061102'); const f=document.querySelector('form'); f.requestSubmit(); f.requestSubmit();`);
+  await wait(`fixture.requests.length === 1 && btn('刷新列表').disabled`);
+  assert.deepEqual(await js('fixture.requests[0]'), {label:'录取批次', maxUses:null, expiresInDays:null, allowedStudentNumbers:'202631061101\n202631061102'});
+  await js('fixture.release()');
+  await wait(`fixture.clipboard[0] === 'https://sso.lecspace.top/join?invite=LEC-NEW' && !btn('刷新列表').disabled`);
+  await js(`fixture.failCopy=true; btn('复制注册链接').click()`);
+  await wait(`document.body.innerText.includes('请手动复制注册链接')`);
+  await js(`btn('作废').click()`);
+  await wait(`document.body.innerText.includes('已作废') && document.querySelectorAll('button[data-destructive]').length === 1`);
+  await js(`fixture.failRevoke=true; btn('作废').click()`);
+  await wait(`document.querySelector('[role=alert]') && !btn('复制注册链接')`);
+  await js(`fixture.empty=true; btn('刷新列表').click()`);
+  await wait(`document.body.innerText.includes('暂无已创建的邀请码')`);
+  await js(`fixture.failCopy=false; fill(0,'切换账号'); document.querySelector('form').requestSubmit()`);
+  await wait(`fixture.requests.length === 2`);
+  await js(`fixture.unmount(); fixture.release()`);
+  assert.equal(await js('fixture.clipboard.length'), 1, 'stale create copied after account switch');
+  console.log('PASS Electron invite UI: responsive layout, limits, clipboard, duplicate submit, revoke, retry, account switch');
+  app.exit(0);
+}).catch(error => { console.error(error); app.exit(1); });

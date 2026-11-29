@@ -11,6 +11,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { z } from 'zod';
 import { getOrbitEndpoints } from '../../src/shared/env';
 import { hasStudioRole } from '../../src/shared/studioRole';
 import type {
@@ -25,6 +26,8 @@ import type {
   SignInStepResult,
   SocialConnectionItem,
   SocialConnectionsResult,
+  CreateStudioInvite,
+  StudioInvite,
   StudioMemberCard,
   StudioMembersResult,
 } from '../../src/shared/ipc';
@@ -75,6 +78,14 @@ interface CachedToken {
 const DEFAULT_SCOPE =
   'openid profile offline_access custom_data urn:logto:scope:organizations urn:logto:scope:organization_roles studio:access studio:admin:access';
 const REFRESH_SECRET_KEY = 'refresh:campus';
+
+const studioInviteSchema = z.object({
+  id: z.string().min(1), code: z.string().trim().min(1), label: z.string(),
+  status: z.enum(['active', 'expired', 'exhausted', 'revoked']),
+  usedCount: z.number().int(), maxUses: z.number().int().nullable(),
+  expiresAt: z.string().nullable(), allowedStudentNumbers: z.array(z.string()),
+}) satisfies z.ZodType<StudioInvite>;
+const studioInviteListSchema = z.object({ items: z.array(studioInviteSchema) });
 
 function decodeJwtPayload(token: string): Record<string, unknown> {
   try {
@@ -1210,6 +1221,37 @@ export class AuthService {
         message: err instanceof Error ? err.message : '修改密码失败，请检查网络连接。',
       };
     }
+  }
+
+  private async requestStudioInvites<T>(method: 'GET' | 'POST', schema: z.ZodType<T>, suffix = '', input?: CreateStudioInvite): Promise<T> {
+    const state = this.getState();
+    if (!state.isStudioMember || !state.isAdmin) throw new Error('仅工作室队长可管理邀请码。');
+    const token = await this.getApiToken('orbit');
+    if (!token) throw new Error('登录状态已失效，请重新登录 LecSSO。');
+    const res = await fetch(`${getOrbitEndpoints().ssoEndpoint}/api/lec/studio-invites${suffix}`, {
+      method,
+      signal: AbortSignal.timeout(15000),
+      headers: { Authorization: `Bearer ${token}`, ...(input && { 'Content-Type': 'application/json' }) },
+      body: input && JSON.stringify(input),
+    });
+    if (res.status === 401) throw new Error('登录状态已失效，请重新登录 LecSSO。');
+    if (res.status === 403) throw new Error('仅工作室队长可管理邀请码。');
+    if (!res.ok) throw new Error(await this.extractLogtoErrorMessage(res, '邀请码操作失败'));
+    const parsed = schema.safeParse(await res.json());
+    if (!parsed.success) throw new Error('LecSSO 返回的邀请码数据格式异常。');
+    return parsed.data;
+  }
+
+  async listStudioInvites() {
+    return (await this.requestStudioInvites('GET', studioInviteListSchema)).items;
+  }
+
+  createStudioInvite(input: CreateStudioInvite) {
+    return this.requestStudioInvites('POST', studioInviteSchema, '', input);
+  }
+
+  revokeStudioInvite(id: string) {
+    return this.requestStudioInvites('POST', studioInviteSchema, `/${encodeURIComponent(id)}/revoke`);
   }
 
   /** 查询 LecSSO 当前账号已启用的第三方社交连接器与绑定状态（GitHub / 飞书等）。 */

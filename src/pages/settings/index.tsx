@@ -26,6 +26,7 @@ import { getOrbitClient } from '@/services/orbitClient';
 import { notifyToast } from '@/services/orbitToast';
 import { useOrbitStore } from '@/stores/useOrbitStore';
 import { SocialBindingsCard } from './SocialBindingsCard';
+import { StudioInvitesCard } from './StudioInvitesCard';
 import styles from './Settings.module.css';
 
 export function SettingsPage(): JSX.Element {
@@ -395,6 +396,9 @@ export function SettingsPage(): JSX.Element {
 
         {auth.authenticated && (
           <SocialBindingsCard key={auth.profile?.subject ?? 'guest'} />
+        )}
+        {auth.authenticated && auth.isStudioMember && auth.isAdmin && auth.profile && (
+          <StudioInvitesCard key={auth.profile.subject} />
         )}
 
         <Card title="外观与桌面行为">
